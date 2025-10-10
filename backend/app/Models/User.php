@@ -50,4 +50,12 @@ class User extends Authenticatable
             'password' => 'hashed',
         ];
     }
+
+    /**
+     * Get the search histories for the user.
+     */
+    public function searchHistories()
+    {
+        return $this->hasMany(SearchHistory::class);
+    }
 }
