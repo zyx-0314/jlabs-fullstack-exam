@@ -15,6 +15,7 @@ Route::middleware('auth:sanctum')->group(function () {
     });
 
     Route::get('/me', [AuthController::class, 'me']);
+    Route::get('/me/ip', [SearchHistoryController::class, 'clientIp']);
     Route::post('/logout', [AuthController::class, 'logout']);
 
     // Search History routes
