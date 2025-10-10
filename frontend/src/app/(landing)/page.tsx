@@ -55,9 +55,6 @@ export default function Home() {
             >
               Get Started
             </Link>
-            <button className="hover:bg-slate-100 dark:hover:bg-slate-800 px-8 py-3 border border-slate-300 dark:border-slate-600 rounded-lg font-medium text-slate-700 dark:text-slate-300 transition-colors">
-              View Demo
-            </button>
           </div>
         </div>
       </section>
