@@ -26,6 +26,18 @@ docker compose up -d --build
 docker compose exec php php artisan migrate
 ```
 
+Other commands:
+
+- Reset the database
+```bash
+docker compose exec php php artisan migrate:fresh
+```
+
+- Reset and seed
+```bash
+docker compose exec php php artisan migrate:fresh --seed
+```
+
 ## 🌐 Application URLs
 
 | Service | URL | Description |
@@ -37,9 +49,23 @@ docker compose exec php php artisan migrate
 ## 🏗️ Architecture
 
 - **Frontend**: Next.js with TypeScript, Tailwind CSS, shadcn/ui components
-- **Backend**: Laravel with PHP 8.x, Nginx web server
+- **Backend**: Laravel with PHP 8.x, Nginx web server, Laravel Sanctum authentication
 - **Database**: PostgreSQL 15
 - **Containerization**: Docker Compose with development hot-reload
+
+## ✅ Implemented Features
+
+### Backend (Laravel)
+- ✅ Laravel Sanctum authentication installed
+- ✅ PostgreSQL database with user management
+- ✅ Database seeding with default admin user
+- ✅ Authentication API endpoints
+- ✅ Login endpoint: `POST http://localhost:8090/api/login`
+- ✅ Protected routes with authentication middleware
+
+### Default Credentials
+- **Email**: `admin@example.com`
+- **Password**: `password123`
 
 ## 📝 Development
 
@@ -51,4 +77,5 @@ The setup includes:
 
 ## 📚 Documentation
 
-For detailed setup instructions, see [docs/setting-up.md](docs/setting-up.md)
+- [Backend Documentation](docs/backend.md) - Detailed backend implementation
+- [Setting Up Guide](docs/setting-up.md) - Development setup instructions
