@@ -14,6 +14,7 @@ interface User {
 
 interface AuthState {
     user: User | null;
+    token: string | null;
     isAuthenticated: boolean;
     isLoading: boolean;
     error: string | null;
@@ -26,6 +27,7 @@ interface AuthActions {
     setLoading: (loading: boolean) => void;
     setError: (error: string | null) => void;
     initializeAuth: () => void;
+    validateAuth: () => Promise<boolean>;
 }
 
 type AuthStore = AuthState & AuthActions;
@@ -33,18 +35,18 @@ type AuthStore = AuthState & AuthActions;
 export const useAuthStore = create<AuthStore>()(
     persist(
         (set, get) => ({
-            // Initial state
             user: null,
+            token: null,
             isAuthenticated: false,
             isLoading: false,
             error: null,
 
-            // Actions
             login: (data: LoginResponse) => {
-                const { user } = data;
+                const { user, token } = data;
 
                 set({
                     user,
+                    token,
                     isAuthenticated: true,
                     error: null,
                     isLoading: false,
@@ -52,8 +54,12 @@ export const useAuthStore = create<AuthStore>()(
             },
 
             logout: () => {
+                if (typeof window !== 'undefined') {
+                    localStorage.removeItem('auth-storage');
+                }
                 set({
                     user: null,
+                    token: null,
                     isAuthenticated: false,
                     error: null,
                     isLoading: false,
@@ -73,12 +79,39 @@ export const useAuthStore = create<AuthStore>()(
             },
 
             initializeAuth: () => {
-                // For session-based auth, we can check if user data exists
                 const state = get();
-                if (state.user) {
+                if (state.user && state.token) {
+                    console.log('Auth store has user and token, setting as authenticated');
                     set({
                         isAuthenticated: true,
                     });
+                } else {
+                    set({
+                        isAuthenticated: false,
+                    });
+                }
+            },
+
+            validateAuth: async () => {
+                const state = get();
+                if (!state.user || !state.token) {
+                    set({ isAuthenticated: false });
+                    return false;
+                }
+
+                try {
+                    const { authApi } = await import('./api');
+                    await authApi.checkAuth();
+                    set({ isAuthenticated: true });
+                    return true;
+                } catch (error) {
+                    console.log('Auth validation failed, clearing state', error);
+                    set({
+                        user: null,
+                        token: null,
+                        isAuthenticated: false,
+                    });
+                    return false;
                 }
             },
         }),
@@ -86,6 +119,7 @@ export const useAuthStore = create<AuthStore>()(
             name: "auth-storage",
             partialize: (state) => ({
                 user: state.user,
+                token: state.token,
                 isAuthenticated: state.isAuthenticated,
             }),
         }

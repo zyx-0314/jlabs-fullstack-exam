@@ -15,6 +15,9 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { User, Settings, LogOut, LayoutDashboard } from "lucide-react";
+import { LoginResponse } from "@/lib/schemas";
+
+type UserType = LoginResponse["user"];
 
 export default function AppHeader() {
   const { user, isAuthenticated, logout } = useAuthStore();
@@ -34,12 +37,12 @@ export default function AppHeader() {
     }
   };
 
-  const getUserInitials = (user: any) => {
+  const getUserInitials = (user: UserType) => {
     if (!user?.first_name || !user?.last_name) return "U";
     return `${user.first_name.charAt(0)}${user.last_name.charAt(0)}`.toUpperCase();
   };
 
-  const getUserDisplayName = (user: any) => {
+  const getUserDisplayName = (user: UserType) => {
     if (!user?.first_name || !user?.last_name) return "User";
     return `${user.first_name} ${user.last_name}`;
   };

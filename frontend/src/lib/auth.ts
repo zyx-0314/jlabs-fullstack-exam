@@ -22,16 +22,29 @@ export class AuthService {
             console.log("✅ Response validation successful:", validatedData);
 
             return validatedData;
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error("❌ Login error:", error);
-            console.error("Error details:", {
-                message: error.message,
-                response: error.response,
-                status: error.response?.status,
-                data: error.response?.data
-            });
 
-            if (error.response) {
+            // Type guard for axios error
+            const isAxiosError = (err: unknown): err is {
+                response: {
+                    status: number;
+                    data: { message?: string };
+                    statusText: string
+                };
+                message: string
+            } => {
+                return err !== null && typeof err === 'object' && 'response' in err && 'message' in err;
+            };
+
+            if (isAxiosError(error)) {
+                console.error("Error details:", {
+                    message: error.message,
+                    response: error.response,
+                    status: error.response?.status,
+                    data: error.response?.data
+                });
+
                 try {
                     const errorData = errorResponseSchema.parse(error.response.data);
                     throw new Error(errorData.message);
@@ -56,7 +69,12 @@ export class AuthService {
     static async me(): Promise<LoginResponse["user"]> {
         try {
             const response = await api.get("/me");
-            return (response.data as any).user;
+            // Define the expected response structure
+            interface MeResponse {
+                user: LoginResponse["user"];
+            }
+            const data = response.data as MeResponse;
+            return data.user;
         } catch (error) {
             throw new Error("Failed to fetch user information");
         }
