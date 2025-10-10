@@ -1,0 +1,99 @@
+name: jlabs-exam
+
+services:
+  php:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    working_dir: /var/www/html
+    init: true
+    volumes:
+      - ./backend:/var/www/html:cached
+      - /var/www/html/vendor
+    environment:
+      CI_ENVIRONMENT: development
+      # Laravel DB config (Postgres)
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: app
+      DB_USERNAME: app
+      DB_PASSWORD: app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    develop:
+      watch:
+        - action: sync
+          path: ./backend
+          target: /var/www/html
+        - action: rebuild
+          path: ./backend/composer.json
+        - action: rebuild
+          path: ./backend/composer.lock
+
+  nginx:
+    image: nginx:alpine
+    init: true
+    ports:
+      - "8090:80"
+    volumes:
+      - ./backend:/var/www/html:ro
+      - ./backend/nginx.conf:/etc/nginx/conf.d:ro
+    depends_on:
+      php:
+        condition: service_started
+    develop:
+      watch:
+        - action: sync
+          path: ./backend
+          target: /var/www/html
+        - action: sync+restart
+          path: ./backend/nginx.conf
+          target: /etc/nginx/conf.d/default.conf
+
+  postgres:
+    image: postgres:15-alpine
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -h 127.0.0.1 -U app || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    working_dir: /app
+    ports:
+      - "8000:3000"
+    volumes:
+      - ./frontend:/app:cached
+      - /app/node_modules
+    command: sh -c "npm install && npm run dev"
+    environment:
+      CHOKIDAR_USEPOLLING: "true"
+      NEXT_PUBLIC_API_URL: "http://localhost:8090/api"
+    develop:
+      watch:
+        - action: sync
+          path: ./frontend
+          target: /app
+        - action: rebuild
+          path: ./frontend/package.json
+        - action: rebuild
+          path: ./frontend/package-lock.json
+    depends_on:
+      php:
+        condition: service_started
+
+volumes:
+  postgres_data:
