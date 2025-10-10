@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 class SearchHistoryController extends Controller
@@ -68,25 +69,53 @@ class SearchHistoryController extends Controller
             $ipAddress = $validated['ip_address'];
 
             // Use a free IP geolocation service (ipapi.co)
-            $response = Http::timeout(10)->get("http://ipapi.co/{$ipAddress}/json/");
-
+            // Use HTTPS, add a small retry and timeout. Catch exceptions so we can log and return
+            // more actionable information when the external service is unreachable or returns errors.
             $geoData = null;
             $isError = false;
             $errorMessage = null;
 
-            if (!$response->successful()) {
-                $isError = true;
-                $errorMessage = 'External geolocation service unavailable';
-                // Still create a basic record for failed lookup
-                $geoData = ['ip' => $ipAddress];
-            } else {
-                $geoData = $response->json();
+            try {
+                // Retry twice with a slight backoff to handle transient network or rate-limit hiccups
+                $response = Http::retry(2, 200)->timeout(10)->get("https://ipapi.co/{$ipAddress}/json/");
 
-                // Check if the response indicates an error
-                if (isset($geoData['error']) && $geoData['error']) {
+                if (!$response->successful()) {
                     $isError = true;
-                    $errorMessage = $geoData['reason'] ?? 'Invalid IP address or geolocation service error';
+                    $status = $response->status();
+                    $bodyPreview = substr($response->body(), 0, 200);
+                    $errorMessage = "External geolocation service unavailable (status: {$status})";
+
+                    // Log details for debugging (don't expose full body in production logs if sensitive)
+                    Log::error('Geolocation lookup failed', [
+                        'ip' => $ipAddress,
+                        'status' => $status,
+                        'body_preview' => $bodyPreview,
+                    ]);
+
+                    // Still create a basic record for failed lookup
+                    $geoData = ['ip' => $ipAddress];
+                } else {
+                    $geoData = $response->json();
+
+                    // Check if the response indicates an error
+                    if (isset($geoData['error']) && $geoData['error']) {
+                        $isError = true;
+                        $errorMessage = $geoData['reason'] ?? 'Invalid IP address or geolocation service error';
+                        Log::warning('Geolocation service returned an error payload', ['ip' => $ipAddress, 'payload' => $geoData]);
+                    }
                 }
+            } catch (\Exception $e) {
+                // Network, DNS, or connection errors end up here
+                $isError = true;
+                $errorMessage = 'External geolocation service unavailable: ' . $e->getMessage();
+                Log::error('Exception while calling geolocation service', [
+                    'ip' => $ipAddress,
+                    'exception' => $e->getMessage(),
+                    'exception_trace' => $e->getTraceAsString(),
+                ]);
+
+                // Ensure we still create a minimal record for the failed lookup
+                $geoData = ['ip' => $ipAddress];
             }
 
             // Prepare data for storage (always store, even for errors)
