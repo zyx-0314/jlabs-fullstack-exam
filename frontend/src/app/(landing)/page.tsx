@@ -1,35 +1,14 @@
+"use client";
+
 import { MapPin, Search, History, Shield } from "lucide-react";
 import Link from "next/link";
+import AppHeader from "@/components/AppHeader";
 
 export default function Home() {
   return (
     <div className="bg-slate-50 dark:bg-slate-900 min-h-screen">
       {/* Navigation */}
-      <nav className="bg-white dark:bg-slate-800 shadow-sm border-slate-200 dark:border-slate-700 border-b">
-        <div className="mx-auto px-4 sm:px-6 lg:px-8 max-w-7xl">
-          <div className="flex justify-between items-center h-16">
-            <div className="flex items-center">
-              <h1 className="font-bold text-slate-700 dark:text-slate-300 text-xl">
-                JLabs IP Tracker
-              </h1>
-            </div>
-            <div className="flex items-center space-x-4">
-              <a href="#features" className="text-slate-700 hover:text-indigo-600 dark:text-slate-300 transition-colors">
-                Features
-              </a>
-              <a href="#about" className="text-slate-700 hover:text-indigo-600 dark:text-slate-300 transition-colors">
-                About
-              </a>
-              <Link
-                href="/login"
-                className="bg-indigo-600 hover:bg-indigo-700 px-4 py-2 rounded-lg font-medium text-white transition-colors"
-              >
-                Login
-              </Link>
-            </div>
-          </div>
-        </div>
-      </nav>
+      <AppHeader />
 
       {/* Hero Section */}
       <section className="px-4 sm:px-6 lg:px-8 py-20">
