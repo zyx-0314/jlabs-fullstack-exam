@@ -424,4 +424,62 @@ class SearchHistoryController extends Controller
             ], 500);
         }
     }
+
+    /**
+     * Return the client's IP and (optional) geolocation info.
+     *
+     * @param Request $request
+     * @return JsonResponse
+     */
+    public function clientIp(Request $request): JsonResponse
+    {
+        try {
+            $ip = $request->ip();
+
+            $geoData = null;
+            $isError = false;
+            $errorMessage = null;
+
+            try {
+                $response = Http::timeout(6)->get("https://ipapi.co/{$ip}/json/");
+
+                if ($response->successful()) {
+                    $geoData = $response->json();
+                } else {
+                    $isError = true;
+                    $errorMessage = 'External geolocation service unavailable (status: ' . $response->status() . ')';
+                    Log::warning('clientIp geolocation failed', ['ip' => $ip, 'status' => $response->status()]);
+                }
+            } catch (\Exception $e) {
+                $isError = true;
+                $errorMessage = 'External geolocation service error: ' . $e->getMessage();
+                Log::error('Exception while resolving client IP geolocation', ['ip' => $ip, 'exception' => $e->getMessage()]);
+            }
+
+            return response()->json([
+                'message' => 'Client IP retrieved',
+                'data' => [
+                    'ip' => $ip,
+                    'geolocation' => [
+                        'ip' => $geoData['ip'] ?? null,
+                        'city' => $geoData['city'] ?? null,
+                        'region' => $geoData['region'] ?? null,
+                        'country' => $geoData['country_name'] ?? null,
+                        'country_code' => $geoData['country_code'] ?? null,
+                        'lat' => $geoData['latitude'] ?? null,
+                        'lon' => $geoData['longitude'] ?? null,
+                        'isp' => $geoData['org'] ?? null,
+                        'timezone' => $geoData['timezone'] ?? null,
+                    ],
+                    'has_error' => $isError,
+                    'error_message' => $errorMessage,
+                ]
+            ]);
+        } catch (\Exception $e) {
+            return response()->json([
+                'message' => 'Failed to retrieve client IP',
+                'error' => $e->getMessage()
+            ], 500);
+        }
+    }
 }
