@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { searchHistoryApi } from '@/lib/api';
 import { SearchHistory, SearchHistoryStats } from '@/lib/schemas';
 import { useAuthStore } from '@/lib/store';
+import { searchCache } from '@/lib/cache';
 
 export const useSearchHistory = () => {
     const { isAuthenticated, user } = useAuthStore();
@@ -31,15 +32,23 @@ export const useSearchHistory = () => {
 
             setSearchHistory(historyResponse.data);
             setStats(statsResponse.data);
-        } catch (err: any) {
+        } catch (err: unknown) {
             console.error('Error fetching search history:', err);
 
-            if (err.response?.status === 401) {
+            // Type guard for axios error
+            const isAxiosError = (error: unknown): error is { response: { status: number; data?: { message?: string } } } => {
+                return error !== null && typeof error === 'object' && 'response' in error;
+            };
+
+            if (isAxiosError(err) && err.response?.status === 401) {
                 console.log('401 error detected, will be handled by API interceptor');
                 return;
             }
 
-            setError(err.response?.data?.message || 'Failed to fetch search history');
+            const errorMessage = isAxiosError(err) ?
+                err.response?.data?.message || 'Failed to fetch search history' :
+                'Failed to fetch search history';
+            setError(errorMessage);
         } finally {
             setIsLoading(false);
         }
@@ -56,11 +65,23 @@ export const useSearchHistory = () => {
         }
     }, [isAuthenticated, user, error]);
 
+    const refetch = () => {
+        // Clear cache when manually refetching
+        searchCache.invalidateHistory();
+        fetchSearchHistory();
+    };
+
+    const invalidateCache = () => {
+        searchCache.invalidateAll();
+        fetchSearchHistory();
+    };
+
     return {
         searchHistory,
         stats,
         isLoading,
         error,
-        refetch: fetchSearchHistory,
+        refetch,
+        invalidateCache,
     };
 };

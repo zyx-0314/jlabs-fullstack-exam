@@ -105,7 +105,7 @@ export const useAuthStore = create<AuthStore>()(
                     set({ isAuthenticated: true });
                     return true;
                 } catch (error) {
-                    console.log('Auth validation failed, clearing state');
+                    console.log('Auth validation failed, clearing state', error);
                     set({
                         user: null,
                         token: null,
