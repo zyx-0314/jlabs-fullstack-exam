@@ -26,6 +26,18 @@ docker compose up -d --build
 docker compose exec php php artisan migrate
 ```
 
+Other commands:
+
+- Reset the database
+```bash
+docker compose exec php php artisan migrate:fresh
+```
+
+- Reset and seed
+```bash
+docker compose exec php php artisan migrate:fresh --seed
+```
+
 ## 🌐 Application URLs
 
 | Service | URL | Description |

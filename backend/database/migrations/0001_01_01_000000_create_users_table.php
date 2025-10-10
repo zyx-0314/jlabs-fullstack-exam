@@ -11,21 +11,31 @@ return new class extends Migration
      */
     public function up(): void
     {
+        Schema::dropIfExists('users');
+
         Schema::create('users', function (Blueprint $table) {
             $table->id();
-            $table->string('name');
+            $table->string('first_name');
+            $table->string('middle_name')->nullable();
+            $table->string('last_name');
             $table->string('email')->unique();
-            $table->timestamp('email_verified_at')->nullable();
+            $table->boolean('email_verified')->default(false);
             $table->string('password');
+            $table->string('role');
             $table->rememberToken();
+            $table->softDeletes();
             $table->timestamps();
         });
+
+        Schema::dropIfExists('password_reset_tokens');
 
         Schema::create('password_reset_tokens', function (Blueprint $table) {
             $table->string('email')->primary();
             $table->string('token');
             $table->timestamp('created_at')->nullable();
         });
+
+        Schema::dropIfExists('sessions');
 
         Schema::create('sessions', function (Blueprint $table) {
             $table->string('id')->primary();
