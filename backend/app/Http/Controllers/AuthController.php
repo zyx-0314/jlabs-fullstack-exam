@@ -35,11 +35,12 @@ class AuthController extends Controller
             ], 401);
         }
 
-        // Authenticate the user
-        Auth::login($user);
+        // Create a Sanctum token
+        $token = $user->createToken('auth-token')->plainTextToken;
 
         return response()->json([
             'message' => 'Login successful',
+            'token' => $token,
             'user' => [
                 'id' => $user->id,
                 'first_name' => $user->first_name,
@@ -60,7 +61,8 @@ class AuthController extends Controller
      */
     public function logout(Request $request): JsonResponse
     {
-        Auth::logout();
+        // Revoke the current access token
+        $request->user()->currentAccessToken()->delete();
 
         return response()->json([
             'message' => 'Logout successful'
