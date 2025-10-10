@@ -6,6 +6,7 @@ use App\Models\SearchHistory;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\ValidationException;
 
 class SearchHistoryController extends Controller
@@ -46,6 +47,105 @@ class SearchHistoryController extends Controller
         } catch (\Exception $e) {
             return response()->json([
                 'message' => 'Failed to create search history',
+                'error' => $e->getMessage()
+            ], 500);
+        }
+    }
+
+    /**
+     * Perform IP geolocation lookup and store the result
+     *
+     * @param Request $request
+     * @return JsonResponse
+     */
+    public function searchIP(Request $request): JsonResponse
+    {
+        try {
+            $validated = $request->validate([
+                'ip_address' => 'required|ip',
+            ]);
+
+            $ipAddress = $validated['ip_address'];
+
+            // Use a free IP geolocation service (ipapi.co)
+            $response = Http::timeout(10)->get("http://ipapi.co/{$ipAddress}/json/");
+
+            $geoData = null;
+            $isError = false;
+            $errorMessage = null;
+
+            if (!$response->successful()) {
+                $isError = true;
+                $errorMessage = 'External geolocation service unavailable';
+                // Still create a basic record for failed lookup
+                $geoData = ['ip' => $ipAddress];
+            } else {
+                $geoData = $response->json();
+
+                // Check if the response indicates an error
+                if (isset($geoData['error']) && $geoData['error']) {
+                    $isError = true;
+                    $errorMessage = $geoData['reason'] ?? 'Invalid IP address or geolocation service error';
+                }
+            }
+
+            // Prepare data for storage (always store, even for errors)
+            $searchData = [
+                'user_id' => Auth::id(),
+                'ip_address' => $ipAddress,
+                'country' => (!$isError && isset($geoData['country_name'])) ? $geoData['country_name'] : null,
+                'region' => (!$isError && isset($geoData['region'])) ? $geoData['region'] : null,
+                'city' => (!$isError && isset($geoData['city'])) ? $geoData['city'] : null,
+                'lat' => (!$isError && isset($geoData['latitude'])) ? (float) $geoData['latitude'] : null,
+                'lon' => (!$isError && isset($geoData['longitude'])) ? (float) $geoData['longitude'] : null,
+                'isp' => (!$isError && isset($geoData['org'])) ? $geoData['org'] : null,
+                'timezone' => (!$isError && isset($geoData['timezone'])) ? $geoData['timezone'] : null,
+            ];
+
+            // Store in database (always store, even for errors)
+            $searchHistory = SearchHistory::create($searchData);
+
+            // Return the complete response with error information if applicable
+            $responseData = [
+                'search_history' => $searchHistory->load('user:id,first_name,last_name,email'),
+                'geolocation' => [
+                    'ip' => $ipAddress,
+                    'country' => $geoData['country_name'] ?? null,
+                    'country_code' => $geoData['country_code'] ?? null,
+                    'region' => $geoData['region'] ?? null,
+                    'region_code' => $geoData['region_code'] ?? null,
+                    'city' => $geoData['city'] ?? null,
+                    'postal' => $geoData['postal'] ?? null,
+                    'lat' => $geoData['latitude'] ?? null,
+                    'lon' => $geoData['longitude'] ?? null,
+                    'timezone' => $geoData['timezone'] ?? null,
+                    'isp' => $geoData['org'] ?? null,
+                    'asn' => $geoData['asn'] ?? null,
+                ],
+                'has_error' => $isError,
+                'error_message' => $errorMessage
+            ];
+
+            if ($isError) {
+                return response()->json([
+                    'message' => 'IP search completed with errors',
+                    'data' => $responseData
+                ], 200); // Return 200 since we still stored the record
+            }
+
+            // Return the complete geolocation data along with stored record
+            return response()->json([
+                'message' => 'IP geolocation completed successfully',
+                'data' => $responseData
+            ], 201);
+        } catch (ValidationException $e) {
+            return response()->json([
+                'message' => 'Validation failed',
+                'errors' => $e->errors()
+            ], 422);
+        } catch (\Exception $e) {
+            return response()->json([
+                'message' => 'Failed to perform IP geolocation',
                 'error' => $e->getMessage()
             ], 500);
         }

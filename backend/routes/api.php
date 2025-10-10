@@ -9,7 +9,7 @@ use App\Http\Controllers\SearchHistoryController;
 Route::post('/login', [AuthController::class, 'login']);
 
 // Protected routes (require authentication)
-Route::middleware('auth:web')->group(function () {
+Route::middleware('auth:sanctum')->group(function () {
     Route::get('/user', function (Request $request) {
         return $request->user();
     });
@@ -21,6 +21,7 @@ Route::middleware('auth:web')->group(function () {
     Route::prefix('search-history')->group(function () {
         Route::get('/', [SearchHistoryController::class, 'index']);
         Route::post('/', [SearchHistoryController::class, 'store']);
+        Route::post('/search-ip', [SearchHistoryController::class, 'searchIP']);
         Route::get('/stats', [SearchHistoryController::class, 'stats']);
         Route::delete('/bulk', [SearchHistoryController::class, 'bulkDestroy']);
         Route::delete('/all', [SearchHistoryController::class, 'destroyAll']);
