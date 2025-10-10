@@ -59,8 +59,8 @@ api.interceptors.response.use(
     }
 );
 export const searchHistoryApi = {
-    getSearchHistory: async (params?: { per_page?: number }): Promise<SearchHistoryListResponse> => {
-        // Check cache first
+    getSearchHistory: async (params?: { per_page?: number; page?: number }) => {
+        // Check cache first (only when requesting default list)
         const cached = searchCache.getHistory();
         if (cached && !params) {
             return cached;
@@ -70,7 +70,7 @@ export const searchHistoryApi = {
             const response = await api.get('/search-history', { params });
             const data = searchHistoryListResponseSchema.parse(response.data);
 
-            // Cache the result
+            // Cache the result only for default list
             if (!params || (params.per_page && params.per_page >= 50)) {
                 searchCache.setHistory(data);
             }

@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useAuthStore } from "@/lib/store";
 import AppHeader from "@/components/AppHeader";
 import { formatDistanceToNow } from "date-fns";
+import { toast } from 'sonner';
 
 interface SearchHistoryItem {
     id: number;
@@ -38,7 +39,7 @@ export default function SearchHistoryPage() {
     const [totalItems, setTotalItems] = useState(0);
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const itemsPerPage = 20;
+    const itemsPerPage = 10;
 
     const fetchSearchHistory = async (page: number = 1) => {
         if (!isAuthenticated || !user) return;
@@ -49,18 +50,17 @@ export default function SearchHistoryPage() {
 
             const { searchHistoryApi } = await import('@/lib/api');
             const response = await searchHistoryApi.getSearchHistory({
-                per_page: itemsPerPage
+                per_page: itemsPerPage,
+                page,
             });
 
-            // For now, simulate pagination since backend might not support it yet
-            const startIndex = (page - 1) * itemsPerPage;
-            const endIndex = startIndex + itemsPerPage;
-            const paginatedData = response.data.slice(startIndex, endIndex);
+            // Response matches SearchHistoryListResponse schema
+            const respData = (response as any);
 
-            setSearchHistory(paginatedData);
-            setCurrentPage(page);
-            setTotalPages(Math.ceil(response.data.length / itemsPerPage));
-            setTotalItems(response.data.length);
+            setSearchHistory(respData.data || []);
+            setCurrentPage(respData.meta?.current_page ?? page);
+            setTotalPages(respData.meta?.last_page ?? 1);
+            setTotalItems(respData.meta?.total ?? (respData.data?.length ?? 0));
         } catch (err) {
             console.error('Error fetching search history:', err);
             setError(err instanceof Error ? err.message : 'Failed to fetch search history');
@@ -139,10 +139,10 @@ export default function SearchHistoryPage() {
             setSelectedItems([]);
             refetch();
 
-            alert(`Successfully deleted ${selectedItems.length} search ${selectedItems.length === 1 ? 'entry' : 'entries'}`);
+            toast.success(`Successfully deleted ${selectedItems.length} search ${selectedItems.length === 1 ? 'entry' : 'entries'}`);
         } catch (error) {
             console.error('Bulk delete error:', error);
-            alert('Failed to delete some items. Please try again.');
+            toast.error('Failed to delete some items. Please try again.');
         } finally {
             setIsDeleting(false);
         }
@@ -372,7 +372,11 @@ export default function SearchHistoryPage() {
                                 <Button
                                     variant="outline"
                                     size="sm"
-                                    onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                                    onClick={() => {
+                                        const newPage = Math.max(1, currentPage - 1);
+                                        setCurrentPage(newPage);
+                                        fetchSearchHistory(newPage);
+                                    }}
                                     disabled={currentPage === 1}
                                 >
                                     <ChevronLeft className="w-4 h-4" />
@@ -396,7 +400,10 @@ export default function SearchHistoryPage() {
                                                 key={pageNum}
                                                 variant={currentPage === pageNum ? "default" : "outline"}
                                                 size="sm"
-                                                onClick={() => setCurrentPage(pageNum)}
+                                                onClick={() => {
+                                                    setCurrentPage(pageNum);
+                                                    fetchSearchHistory(pageNum);
+                                                }}
                                                 className="p-0 w-8 h-8 text-xs"
                                             >
                                                 {pageNum}
@@ -408,7 +415,11 @@ export default function SearchHistoryPage() {
                                 <Button
                                     variant="outline"
                                     size="sm"
-                                    onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                                    onClick={() => {
+                                        const newPage = Math.min(totalPages, currentPage + 1);
+                                        setCurrentPage(newPage);
+                                        fetchSearchHistory(newPage);
+                                    }}
                                     disabled={currentPage === totalPages}
                                 >
                                     <ChevronRight className="w-4 h-4" />
