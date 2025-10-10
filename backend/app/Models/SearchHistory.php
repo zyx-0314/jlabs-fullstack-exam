@@ -34,8 +34,8 @@ class SearchHistory extends Model
      * @var array<string, string>
      */
     protected $casts = [
-        'lat' => 'decimal:6',
-        'lon' => 'decimal:6',
+        'lat' => 'float',
+        'lon' => 'float',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
         'deleted_at' => 'datetime',
