@@ -26,6 +26,32 @@ docker compose up -d --build
 docker compose exec php php artisan migrate
 ```
 
+4. Access the site
+
+- Frontend (Next.js): http://localhost:8000
+- Backend API (Laravel): http://localhost:8090
+
+5. Demo users (pre-seeded)
+
+- System Admin — admin@example.com / password123  (role: admin)
+- John Doe — john@example.com / password123  (role: client)
+- Jane Smith — jane@example.com / password123  (role: client)
+
+6. Search IPs
+
+- Open the Search page in the frontend to lookup IP geolocation information.
+- You can click any of the example IPs shown on the page, or enter your own IPv4/IPv6 address and press Search.
+- Each search result is saved to the backend and appears in the History list.
+
+7. View search history
+
+- Open the History page to see all saved searches, including IP, timestamp, and geolocation data.
+
+8. Manage history
+
+- Use the action buttons on each history record to delete it or re-open/view its details.
+- If you reset the database and re-run the seeders, the three demo users and any example history will be restored.
+
 Other commands:
 
 - Reset the database
