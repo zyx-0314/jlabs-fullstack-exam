@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -12,15 +12,49 @@ import { useAuthStore } from "@/lib/store";
 import { useSearchHistory } from "@/hooks/useSearchHistory";
 import AppHeader from "@/components/AppHeader";
 import { formatDistanceToNow } from "date-fns";
+import { searchCache } from "@/lib/cache";
+
+// Types for cached IP search data
+interface CachedIPSearchData {
+    ip: string;
+    country: string;
+    region: string;
+    city: string;
+    latitude: number;
+    longitude: number;
+    isp: string;
+    timezone: string;
+}
+
+// Interface for search result
+interface SearchResult {
+    data: {
+        geolocation: {
+            ip: string;
+            city: string | null;
+            region: string | null;
+            country: string | null;
+            lat: number | null;
+            lon: number | null;
+            isp: string | null;
+            org?: string | null;
+            timezone: string | null;
+            postal?: string | null;
+        };
+        has_error: boolean;
+        error_message?: string;
+    };
+}
 
 export default function DashboardPage() {
     const router = useRouter();
-    const { user, isAuthenticated, initializeAuth, validateAuth } = useAuthStore();
+    const searchParams = useSearchParams();
+    const { user, isAuthenticated, initializeAuth } = useAuthStore();
     const { searchHistory, stats, isLoading: historyLoading, error: historyError, refetch } = useSearchHistory();
     const [ipAddress, setIpAddress] = useState("");
     const [isLoading, setIsLoading] = useState(false);
     const [authValidating, setAuthValidating] = useState(true);
-    const [searchResult, setSearchResult] = useState<any>(null);
+    const [searchResult, setSearchResult] = useState<SearchResult | null>(null);
     const [searchError, setSearchError] = useState<string | null>(null);
 
     useEffect(() => {
@@ -40,10 +74,15 @@ export default function DashboardPage() {
         checkAuthentication();
     }, [initializeAuth, router, user]);
 
-    const handleIPSearch = async (e: React.FormEvent) => {
-        e.preventDefault();
+    // updated to accept an optional event and/or explicit ipArg
+    const handleIPSearch = async (e?: React.FormEvent | null, ipArg?: string) => {
+        if (e && typeof (e as React.FormEvent).preventDefault === 'function') {
+            (e as React.FormEvent).preventDefault();
+        }
 
-        if (!ipAddress.trim()) {
+        const targetIp = (ipArg ?? ipAddress).trim();
+
+        if (!targetIp) {
             alert('Please enter an IP address');
             return;
         }
@@ -52,38 +91,103 @@ export default function DashboardPage() {
 
         try {
             const { searchHistoryApi } = await import('@/lib/api');
-            const result = await searchHistoryApi.searchIP(ipAddress.trim());
+            const result = await searchHistoryApi.searchIP(targetIp);
 
-            console.log('IP Search Result:', result);
-
-            // Store the search result to display in the details section
-            const data = (result as any).data;
-            setSearchResult(data);
+            // Type assertion since we know the structure from the API
+            const typedResult = result as SearchResult;
+            setSearchResult(typedResult);
 
             // Check if there was an error but still store the result
-            if (data.has_error) {
-                setSearchError(data.error_message || 'Unknown error occurred during IP lookup');
+            if (typedResult.data.has_error) {
+                setSearchError(typedResult.data.error_message || 'Unknown error occurred during IP lookup');
             } else {
                 setSearchError(null);
             }
 
-            // Clear the input
-            setIpAddress('');
+            // Clear the input only when this was a manual search (no ipArg)
+            if (!ipArg) {
+                setIpAddress('');
+            }
 
             // Refresh search history to show the new entry
             refetch();
 
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error('IP Search Error:', error);
 
-            // Handle cases where the request completely failed
-            const errorMessage = error.response?.data?.message || error.message || 'Failed to search IP address';
+            const isAxiosError = (err: unknown): err is { response?: { data?: { message?: string } }; message?: string } => {
+                return err !== null && typeof err === 'object' && ('response' in err || 'message' in err);
+            };
+
+            let errorMessage = 'Failed to search IP address';
+
+            if (isAxiosError(error)) {
+                errorMessage = error.response?.data?.message || error.message || errorMessage;
+            }
+
             setSearchError(`Request failed: ${errorMessage}`);
             setSearchResult(null);
         } finally {
             setIsLoading(false);
         }
-    }; const testAuth = async () => {
+    };
+
+    const handleRevisitIP = async (ipAddr: string) => {
+        // Check if we have cached data for this IP
+        const cachedResult = searchCache.getIPSearch(ipAddr) as CachedIPSearchData | null;
+
+        if (cachedResult) {
+            console.log('Found cached result for IP:', ipAddr);
+
+            // Transform cached data to match SearchResult interface
+            const searchResult: SearchResult = {
+                data: {
+                    geolocation: {
+                        ip: cachedResult.ip,
+                        city: cachedResult.city,
+                        region: cachedResult.region,
+                        country: cachedResult.country,
+                        lat: cachedResult.latitude,
+                        lon: cachedResult.longitude,
+                        isp: cachedResult.isp,
+                        timezone: cachedResult.timezone,
+                    },
+                    has_error: false,
+                }
+            };
+
+            // Show the cached data immediately
+            setSearchResult(searchResult);
+            setSearchError(null);
+
+            // Add it to history again (revisit)
+            try {
+                const { searchHistoryApi } = await import('@/lib/api');
+                await searchHistoryApi.searchIP(ipAddr);
+
+                // Refresh search history to show the new entry
+                refetch();
+
+                console.log('IP revisited and added to history:', ipAddr);
+            } catch (error) {
+                console.error('Error revisiting IP:', error);
+            }
+        } else {
+            // No cached data, perform search directly using the updated handler
+            await handleIPSearch(null, ipAddr);
+        }
+    };
+
+    // new effect: if the page receives ?ip=... perform the lookup automatically
+    useEffect(() => {
+        const ipParam = searchParams?.get('ip');
+        if (ipParam) {
+            handleRevisitIP(ipParam);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [searchParams?.get('ip')]);
+
+    const testAuth = async () => {
         try {
             const { authApi } = await import('@/lib/api');
             const result = await authApi.checkAuth();
@@ -143,7 +247,7 @@ export default function DashboardPage() {
                                 </CardDescription>
                             </CardHeader>
                             <CardContent>
-                                <form onSubmit={handleIPSearch} className="space-y-4">
+                                <form onSubmit={(e) => handleIPSearch(e)} className="space-y-4">
                                     <div>
                                         <Label htmlFor="ip" className="text-slate-700 dark:text-slate-300">
                                             IP Address
@@ -246,7 +350,7 @@ export default function DashboardPage() {
                                         </Button>
                                     </div>
                                     <p className="mt-3 text-blue-600 dark:text-blue-400 text-xs">
-                                        💡 Tip: Click a demo IP to populate the input field, then click "Search" to test the geolocation feature.
+                                        {'💡 Tip: Click a demo IP to populate the input field, then click "Search" to test the geolocation feature.'}
                                     </p>
                                 </div>
                             </CardContent>
@@ -303,7 +407,7 @@ export default function DashboardPage() {
                         )}
 
                         {/* Search Results Section */}
-                        {searchResult && !searchResult.has_error && (
+                        {searchResult && !searchResult.data.has_error && (
                             <Card>
                                 <CardHeader>
                                     <CardTitle className="flex items-center">
@@ -311,7 +415,7 @@ export default function DashboardPage() {
                                         IP Geolocation Details
                                     </CardTitle>
                                     <CardDescription>
-                                        Location information for {searchResult.geolocation?.ip}
+                                        Location information for {searchResult.data.geolocation?.ip}
                                     </CardDescription>
                                 </CardHeader>
                                 <CardContent className="space-y-6">
@@ -325,25 +429,25 @@ export default function DashboardPage() {
                                             <div className="space-y-2 text-sm">
                                                 <div className="flex justify-between">
                                                     <span className="text-slate-600 dark:text-slate-400">IP Address:</span>
-                                                    <span className="font-mono text-slate-900 dark:text-white">{searchResult.geolocation?.ip}</span>
+                                                    <span className="font-mono text-slate-900 dark:text-white">{searchResult.data.geolocation?.ip}</span>
                                                 </div>
                                                 <div className="flex justify-between">
                                                     <span className="text-slate-600 dark:text-slate-400">City:</span>
-                                                    <span className="text-slate-900 dark:text-white">{searchResult.geolocation?.city || 'Unknown'}</span>
+                                                    <span className="text-slate-900 dark:text-white">{searchResult.data.geolocation?.city || 'Unknown'}</span>
                                                 </div>
                                                 <div className="flex justify-between">
                                                     <span className="text-slate-600 dark:text-slate-400">Region:</span>
-                                                    <span className="text-slate-900 dark:text-white">{searchResult.geolocation?.region || 'Unknown'}</span>
+                                                    <span className="text-slate-900 dark:text-white">{searchResult.data.geolocation?.region || 'Unknown'}</span>
                                                 </div>
                                                 <div className="flex justify-between">
                                                     <span className="text-slate-600 dark:text-slate-400">Country:</span>
-                                                    <span className="text-slate-900 dark:text-white">{searchResult.geolocation?.country || 'Unknown'}</span>
+                                                    <span className="text-slate-900 dark:text-white">{searchResult.data.geolocation?.country || 'Unknown'}</span>
                                                 </div>
                                                 <div className="flex justify-between">
                                                     <span className="text-slate-600 dark:text-slate-400">Coordinates:</span>
                                                     <span className="text-slate-900 dark:text-white">
-                                                        {searchResult.geolocation?.lat && searchResult.geolocation?.lon
-                                                            ? `${searchResult.geolocation.lat}, ${searchResult.geolocation.lon}`
+                                                        {searchResult.data.geolocation?.lat && searchResult.data.geolocation?.lon
+                                                            ? `${searchResult.data.geolocation.lat}, ${searchResult.data.geolocation.lon}`
                                                             : 'Unknown'
                                                         }
                                                     </span>
@@ -359,30 +463,30 @@ export default function DashboardPage() {
                                             <div className="space-y-2 text-sm">
                                                 <div className="flex justify-between">
                                                     <span className="text-slate-600 dark:text-slate-400">ISP:</span>
-                                                    <span className="text-slate-900 dark:text-white">{searchResult.geolocation?.isp || 'Unknown'}</span>
+                                                    <span className="text-slate-900 dark:text-white">{searchResult.data.geolocation?.isp || 'Unknown'}</span>
                                                 </div>
                                                 <div className="flex justify-between">
                                                     <span className="text-slate-600 dark:text-slate-400">Organization:</span>
-                                                    <span className="text-slate-900 dark:text-white">{searchResult.geolocation?.org || 'Unknown'}</span>
+                                                    <span className="text-slate-900 dark:text-white">{searchResult.data.geolocation?.org || 'Unknown'}</span>
                                                 </div>
                                                 <div className="flex justify-between">
                                                     <span className="text-slate-600 dark:text-slate-400">Timezone:</span>
-                                                    <span className="text-slate-900 dark:text-white">{searchResult.geolocation?.timezone || 'Unknown'}</span>
+                                                    <span className="text-slate-900 dark:text-white">{searchResult.data.geolocation?.timezone || 'Unknown'}</span>
                                                 </div>
                                                 <div className="flex justify-between">
                                                     <span className="text-slate-600 dark:text-slate-400">Postal Code:</span>
-                                                    <span className="text-slate-900 dark:text-white">{searchResult.geolocation?.postal || 'Unknown'}</span>
+                                                    <span className="text-slate-900 dark:text-white">{searchResult.data.geolocation?.postal || 'Unknown'}</span>
                                                 </div>
                                             </div>
                                         </div>
                                     </div>
 
                                     {/* Map Section */}
-                                    {searchResult.geolocation?.lat && searchResult.geolocation?.lon && (
+                                    {searchResult.data.geolocation?.lat && searchResult.data.geolocation?.lon && (
                                         <div className="pt-6 border-t">
                                             <h4 className="flex items-center mb-4 font-semibold text-slate-900 dark:text-white">
                                                 <MapPin className="mr-2 w-4 h-4 text-red-600" />
-                                                Map Location - {searchResult.geolocation.city}, {searchResult.geolocation.country}
+                                                Map Location - {searchResult.data.geolocation.city}, {searchResult.data.geolocation.country}
                                             </h4>
 
                                             {/* Map Container */}
@@ -398,8 +502,8 @@ export default function DashboardPage() {
                                                         marginWidth={0}
                                                         loading="lazy"
                                                         allowFullScreen
-                                                        src={`https://maps.google.com/maps?width=100%&height=100%&hl=en&q=${searchResult.geolocation.lat},${searchResult.geolocation.lon}+(IP+${searchResult.geolocation.ip})&t=&z=10&ie=UTF8&iwloc=B&output=embed`}
-                                                        title={`Map showing location of IP ${searchResult.geolocation.ip}`}
+                                                        src={`https://maps.google.com/maps?width=100%&height=100%&hl=en&q=${searchResult.data.geolocation.lat},${searchResult.data.geolocation.lon}+(IP+${searchResult.data.geolocation.ip})&t=&z=10&ie=UTF8&iwloc=B&output=embed`}
+                                                        title={`Map showing location of IP ${searchResult.data.geolocation.ip}`}
                                                         onError={(e) => {
                                                             console.log('Map iframe failed to load:', e);
                                                         }}
@@ -410,7 +514,7 @@ export default function DashboardPage() {
                                                 <div className="bg-slate-50 dark:bg-slate-800 p-3 rounded-lg">
                                                     <p className="text-slate-600 dark:text-slate-400 text-sm text-center">
                                                         📍 Coordinates: <span className="font-mono text-slate-900 dark:text-white">
-                                                            {searchResult.geolocation.lat}, {searchResult.geolocation.lon}
+                                                            {searchResult.data.geolocation.lat}, {searchResult.data.geolocation.lon}
                                                         </span>
                                                     </p>
                                                 </div>
@@ -418,7 +522,7 @@ export default function DashboardPage() {
                                                 {/* Map Links */}
                                                 <div className="flex flex-wrap justify-center gap-4">
                                                     <a
-                                                        href={`https://www.google.com/maps?q=${searchResult.geolocation.lat},${searchResult.geolocation.lon}`}
+                                                        href={`https://www.google.com/maps?q=${searchResult.data.geolocation.lat},${searchResult.data.geolocation.lon}`}
                                                         target="_blank"
                                                         rel="noopener noreferrer"
                                                         className="inline-flex items-center bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/20 dark:hover:bg-blue-900/30 px-3 py-2 rounded-lg text-blue-600 hover:text-blue-800 dark:hover:text-blue-300 dark:text-blue-400 text-sm transition-colors"
@@ -427,7 +531,7 @@ export default function DashboardPage() {
                                                         Open in Google Maps
                                                     </a>
                                                     <a
-                                                        href={`https://www.openstreetmap.org/?mlat=${searchResult.geolocation.lat}&mlon=${searchResult.geolocation.lon}#map=10/${searchResult.geolocation.lat}/${searchResult.geolocation.lon}`}
+                                                        href={`https://www.openstreetmap.org/?mlat=${searchResult.data.geolocation.lat}&mlon=${searchResult.data.geolocation.lon}#map=10/${searchResult.data.geolocation.lat}/${searchResult.data.geolocation.lon}`}
                                                         target="_blank"
                                                         rel="noopener noreferrer"
                                                         className="inline-flex items-center bg-green-50 hover:bg-green-100 dark:bg-green-900/20 dark:hover:bg-green-900/30 px-3 py-2 rounded-lg text-green-600 hover:text-green-800 dark:hover:text-green-300 dark:text-green-400 text-sm transition-colors"
@@ -532,9 +636,16 @@ export default function DashboardPage() {
 
                         <Card>
                             <CardHeader>
-                                <CardTitle className="flex items-center">
-                                    <History className="mr-2 w-5 h-5 text-slate-600" />
-                                    Recent Searches
+                                <CardTitle className="flex justify-between items-center">
+                                    <div className="flex items-center">
+                                        <History className="mr-2 w-5 h-5 text-slate-600" />
+                                        Recent Searches
+                                    </div>
+                                    <Link href="/search-history">
+                                        <Button variant="ghost" size="sm" className="text-slate-600 hover:text-slate-900 dark:hover:text-slate-100 dark:text-slate-400">
+                                            View All
+                                        </Button>
+                                    </Link>
                                 </CardTitle>
                             </CardHeader>
                             <CardContent>
@@ -573,7 +684,9 @@ export default function DashboardPage() {
                                         {searchHistory.slice(0, 5).map((search) => (
                                             <div
                                                 key={search.id}
-                                                className="flex justify-between items-center bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-750 p-3 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors"
+                                                className="flex justify-between items-center bg-slate-50 hover:bg-blue-50 dark:bg-slate-800 dark:hover:bg-blue-900/20 p-3 border border-slate-200 dark:border-slate-700 hover:border-blue-300 dark:hover:border-blue-600 rounded-lg transition-all cursor-pointer"
+                                                onClick={() => handleRevisitIP(search.ip_address)}
+                                                title="Click to revisit this IP search"
                                             >
                                                 <div className="flex-1 min-w-0">
                                                     <div className="flex items-center gap-2 mb-1">
@@ -581,6 +694,11 @@ export default function DashboardPage() {
                                                         <span className="font-mono font-medium text-slate-900 dark:text-white text-sm truncate">
                                                             {search.ip_address}
                                                         </span>
+                                                        {!!searchCache.getIPSearch(search.ip_address) && (
+                                                            <span className="inline-flex items-center bg-green-100 dark:bg-green-900/30 px-1.5 py-0.5 rounded font-medium text-green-800 dark:text-green-200 text-xs">
+                                                                Cached
+                                                            </span>
+                                                        )}
                                                     </div>
                                                     <div className="flex items-center gap-1 text-slate-600 dark:text-slate-400 text-xs">
                                                         {search.city && search.country ? (
